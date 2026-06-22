@@ -13,6 +13,22 @@ No third-party libraries. The only PNG-decoding helper is the standard-library
 `zlib`; every part of the medial-axis logic (binarization, thinning, graph
 tracing, simplification, SVG emission) is hand-written in `centerline.py`.
 
+## How I approached this
+
+1. **Read the brief.** The goal is, for each PNG, an SVG whose paths follow the
+   *centerline* (medial axis) of the shape, not its outline — turning a filled
+   stroke back into the skeleton a person would draw with a pen.
+2. **Studied both sample folders.** I looked at `challenge_sample/` (the 7 inputs
+   — 1024×1024, solid black on white, 8-bit RGB) to understand the data, and at
+   `challenge_sample_results/` (the reference SVGs) to learn the exact target
+   format: `viewBox="0 0 1024 1024"`, stroked `<path fill="none">`,
+   `stroke-width="45"`, round caps/joins, and how junctions are kept connected.
+3. **Chose the method, then built it.** "Centerline of a filled shape" is the
+   classic *skeletonization / medial-axis* problem. The standard, well-understood
+   solution is **Zhang-Suen parallel thinning (1984)**; I re-read its deletion
+   rules and implemented it — plus the graph-tracing and simplification around it
+   — from scratch (no third-party code), so I can explain every line.
+
 ## Approach
 
 The pipeline is one pass per image:
@@ -154,3 +170,15 @@ All 7 pass. Run with `python3 test_centerline.py`.
 - `output/*.svg` — generated centerline SVGs for the 7 sample icons.
 - `challenge_sample/` — the input PNGs; `challenge_sample_results/` — the
   reference SVGs (included so the program and tests run out of the box).
+
+## References
+
+The core algorithms are standard, published methods — implemented from scratch
+here (no third-party code), per the "build it yourself" rule:
+
+- Zhang, T. Y. & Suen, C. Y. (1984). "A fast parallel algorithm for thinning
+  digital patterns." *Communications of the ACM*, 27(3), 236–239.
+- Douglas, D. & Peucker, T. (1973). "Algorithms for the reduction of the number
+  of points required to represent a digitized line." *Cartographica*, 10(2).
+- The crossing-number test for classifying skeleton pixels (endpoint /
+  pass-through / junction) is a standard image-processing technique.
