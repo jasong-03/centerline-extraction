@@ -19,6 +19,17 @@ import zlib
 import struct
 import math
 
+# Tunables -------------------------------------------------------------------
+LUMA_THRESHOLD = 128       # 0-255; pixels darker than this count as the shape
+DEFAULT_STROKE_WIDTH = 45  # matches the reference SVGs (any similar width is fine)
+RDP_EPSILON = 2.0          # max point-to-line error (px) when simplifying paths
+
+
+def _ring(w):
+    """8-neighbour index offsets in clockwise ring order: N,NE,E,SE,S,SW,W,NW."""
+    return (-w, -w + 1, 1, w + 1, w, w - 1, -1, -w - 1)
+
+
 # --------------------------------------------------------------------------- #
 # 1. PNG decode (stdlib zlib only)                                             #
 # --------------------------------------------------------------------------- #
@@ -106,7 +117,7 @@ def decode_png(path):
     return width, height, bpp, out, color_type, palette
 
 
-def to_mask(width, height, bpp, pixels, color_type, palette, thresh=128):
+def to_mask(width, height, bpp, pixels, color_type, palette, thresh=LUMA_THRESHOLD):
     """Return a flat bytearray mask: 1 = foreground (dark/black), 0 = background.
 
     A border ring is forced to 0 so neighbour arithmetic in later steps never
@@ -157,9 +168,12 @@ def to_mask(width, height, bpp, pixels, color_type, palette, thresh=128):
 
 
 def zhang_suen(mask, w, h):
-    # 8-neighbour offsets in ring order P2..P9 (N, NE, E, SE, S, SW, W, NW).
-    N, NE, E, SE, S, SW, W_, NW = -w, -w + 1, 1, w + 1, w, w - 1, -1, -w - 1
-    offs = (N, NE, E, SE, S, SW, W_, NW)
+    """Thin `mask` in place to a 1-pixel skeleton; return the skeleton pixel set.
+
+    See the algorithm note above for the deletion conditions. `p` holds the ring
+    P2..P9, so p[0]=N(P2), p[2]=E(P4), p[4]=S(P6), p[6]=W(P8).
+    """
+    offs = _ring(w)
     fg = [i for i in range(w * h) if mask[i]]
 
     while True:
@@ -209,12 +223,7 @@ def zhang_suen(mask, w, h):
 
 
 def _neighbors(idx, skel, w):
-    res = []
-    for o in (-w, -w + 1, 1, w + 1, w, w - 1, -1, -w - 1):
-        n = idx + o
-        if n in skel:
-            res.append(n)
-    return res
+    return [idx + o for o in _ring(w) if (idx + o) in skel]
 
 
 def _crossing_number(idx, skel, w):
@@ -225,8 +234,7 @@ def _crossing_number(idx, skel, w):
     have 3 raw neighbours), >=3 = real junction. Using it instead of the raw
     neighbour count stops staircases from being mistaken for junctions.
     """
-    ring = (-w, -w + 1, 1, w + 1, w, w - 1, -1, -w - 1)
-    v = [1 if (idx + o) in skel else 0 for o in ring]
+    v = [1 if (idx + o) in skel else 0 for o in _ring(w)]
     return sum(1 for k in range(8) if v[k] == 0 and v[(k + 1) % 8] == 1)
 
 
@@ -481,7 +489,7 @@ def to_svg(polylines, closed_flags, w, h, stroke_width):
 # --------------------------------------------------------------------------- #
 
 
-def process(path, eps=2.0, stroke_width=45.0):
+def process(path, eps=RDP_EPSILON, stroke_width=DEFAULT_STROKE_WIDTH):
     w, h, bpp, pixels, color_type, palette = decode_png(path)
     mask = to_mask(w, h, bpp, pixels, color_type, palette)
     skel = zhang_suen(mask, w, h)
